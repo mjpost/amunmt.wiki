@@ -97,9 +97,49 @@ The CPU scorer `EncoderDecoder` inherits from this and is defined in `cpu/decode
 
 `sources` is a `Sentences` object, which is a group of the sentences in the batch, so this grabs the first sentence in the batch. But recall that each input segment or sentence can actually be a group of tab-delimited ones (even if this is uncommon); therefore, `tab_` indexes into the requested one of these models, using the value of `tab_` set in the `Scorer` constructor. `SourceContext_` is an `mblas::Matrix` object that is passed by reference. It is going to be filled in by the callee.
 
-We now have to chase down the encoder implementation. For CPUs, this is defined in `cpu/dl4mt/encoder.h`, and mainly comprises two private member classes: `Embeddings`, and `RNN`, the latter of which is used to encode both the forward and backward RNN over the input representation.
+We now have to chase down the encoder implementation. For CPUs, this is defined in `cpu/dl4mt/encoder.cpp`, and mainly comprises two private member classes: `Embeddings`, and `RNN`, the latter of which is used to encode both the forward and backward RNN over the input representation. In that file, `CPU::Encoder::GetContext()` does the following:
 
+-  Resizes the embedding matrix:
 
+       context.resize(words.size(),
+         forwardRnn_.GetStateLength()
+         + backwardRnn_.GetStateLength());
+
+   `words.size()` is the length of the sentence, obviously. The RNN state lengths are the sizes of the underlying GRU units, found in `cpu/dl4mt/gru.cpp`:
+
+       return w_.U_.rows();
+
+-  Looks up the embedding for each of the words
+
+       for(auto& w : words) {
+         embeddedWords.emplace_back();
+         mblas::Matrix &embed = embeddedWords.back();
+         embeddings_.Lookup(embed, w);
+       }
+
+   where `embeddings_` is of type `Embeddings` defined in `cpu/dl4mt/encoder.h`. The `Lookup` function is as follows:
+
+       // Weights::Embeddings w_
+       void Lookup(mblas::Matrix& Row, size_t i) {
+         size_t len = w_.E_.columns();
+         if(i < w_.E_.rows())
+           Row = blaze::submatrix(w_.E_, i, 0, 1, len);
+         else
+           Row = blaze::submatrix(w_.E_, 1, 0, 1, len); // UNK                                      
+       }
+
+   `blaze::submatrix(matrix, row, col, m, n)` is [defined as follows](https://bitbucket.org/blaze-lib/blaze/wiki/Submatrices) and returns the slice of the matrix whose upper-left corner is at (row, col) and which is of size (m, n). So this function looks up the embedding of the specified word or, if not found, of the unknown word, which is defined to be in row 1.
+
+-  Runs the forward and backward RNNs:
+
+       forwardRnn_.GetContext(embeddedWords.cbegin(),
+           embeddedWords.cend(),
+           context, false);
+       backwardRnn_.GetContext(embeddedWords.crbegin(),
+           embeddedWords.crend(),
+           context, true);
+
+   Recall that the `RNN` class is also defined in `cpu/dl4mt/encoder.h`. `GetContext()` initializes the decoder state and then runs either forward or backward (this is determined by the fourth argument, `bool invert`). Note that the third argument, `context`, is passed by reference, and is updated iteratively.
 
 
 Scheduling
