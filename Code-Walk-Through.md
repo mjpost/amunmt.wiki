@@ -32,3 +32,75 @@ via the call to `god.Preprocess()`, which applies any registered preprocessors. 
 
 AMUNMT permits multiple source-side vocabularies which are mapped to tab-delimited sentences. These are not separate factors (though that's a [feature request](https://github.com/amunmt/amunmt/issues/14)), as one might have expected, but are different distinct inputs with different source-side vocabularies that all share however the same output vocabulary. This is what the `i++` index is doing in the call above.
 
+I now turn to describing how the model is instantiated on a CPU, skipping some scheduling details for later.
+
+Running the Model (CPU)
+-----------------
+Search is initiated for each sentence at `Search::Process()' which is found in `search/search.cpp`. There is some variable initialization followed by four main function calls:
+
+    std::shared_ptr<Histories> histories(new Histories(god, sentences));
+
+    size_t batchSize = sentences.size();
+    size_t numScorers = scorers_.size();
+
+    Beam prevHyps(batchSize, HypothesisPtr(new Hypothesis()));
+    States states = NewStates();
+
+    // calc                                                                                            
+    PreProcess(god, sentences, histories, prevHyps);
+    Encode(sentences, states);
+    Decode(god, sentences, states, histories, prevHyps);
+    PostProcess();
+
+### 1. Preprocessing
+
+Calls `Search::PreProcess()` which takes:
+
+- god (const)
+- sentences (const)
+- histories
+- beam
+
+It then initializes the histories and beams, writing to the parameter (passed by reference).
+
+Optionally does softmax filtering.
+
+### 2. Encoding
+
+`Search::Encode()` is short but does a lot:
+
+    for (size_t i = 0; i < scorers_.size(); i++) {
+      Scorer &scorer = *scorers_[i];
+      scorer.SetSource(sentences);
+
+      scorer.BeginSentenceState(*states[i], sentences.size());
+    }
+
+When decoding with multiple inputs, multiple scorers are used, one per input, so this code starts by iterating over all of them. (In fact, this ability to decode multiple inputs adds considerable complexity throughout the code). The set of scorers is obtained in the `Search` constructor via a call to `god.GetScorers(deviceInfo_)`, where `deviceInfo_` is of type `DeviceType`, set in `common/types.h`, and indicates whether a CPU or GPU device is being used. Here, I will begin by walking through the CPU device type because it is easier to understand.
+
+The `Scorer` interface is defined in `common/scorer.h` and includes a number of generic API calls:
+
+- `Decode(...)`
+- `BeginSentenceState(...)`
+- `AssembleBeamState(...)`
+- `SetSource(...)`
+- `Filter(...)`
+- `NewState()`
+- `GetVocabSize()`
+- `CleanupAfterSentence()`
+- `GetProbs()`
+
+The CPU scorer `EncoderDecoder` inherits from this and is defined in `cpu/decoder/encoder_decoder.h`. So, returning to `Search::Encode()`, the call to `scorer.SetSource(sentence)` triggers `EncoderDecoder::SetSource(sentence)`. This function contains a single call:
+
+    encoder_->GetContext(sources.at(0)->GetWords(tab_),
+                          SourceContext_);
+
+`sources` is a `Sentences` object, which is a group of the sentences in the batch, so this grabs the first sentence in the batch. But recall that each input segment or sentence can actually be a group of tab-delimited ones (even if this is uncommon); therefore, `tab_` indexes into the requested one of these models, using the value of `tab_` set in the `Scorer` constructor. `SourceContext_` is an `mblas::Matrix` object that is passed by reference. It is going to be filled in by the callee.
+
+We now have to chase down the encoder implementation. For CPUs, this is defined in `cpu/dl4mt/encoder.h`, and mainly comprises two private member classes: `Embeddings`, and `RNN`, the latter of which is used to encode both the forward and backward RNN over the input representation.
+
+
+
+
+Scheduling
+----------
