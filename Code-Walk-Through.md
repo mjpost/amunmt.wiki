@@ -35,7 +35,10 @@ AMUNMT permits multiple source-side vocabularies which are mapped to tab-delimit
 I now turn to describing how the model is instantiated on a CPU, skipping some scheduling details for later.
 
 Translating a single sentence (CPU)
------------------
+------------—--
+
+In this section we largely ignore complexities like beam search in favor of plowing directly through to obtaining the single-best translation without search.
+
 Search is initiated for each sentence at `Search::Process()' which is found in `search/search.cpp`. There is some variable initialization followed by four main function calls:
 
     std::shared_ptr<Histories> histories(new Histories(god, sentences));
@@ -140,6 +143,9 @@ We now have to chase down the encoder implementation. For CPUs, this is defined 
            context, true);
 
    Recall that the `RNN` class is also defined in `cpu/dl4mt/encoder.h`. `GetContext()` initializes the decoder state and then runs either forward or backward (this is determined by the fourth argument, `bool invert`). Note that the third argument, `context`, is passed by reference, and is updated iteratively.
+
+Adding Beam Search
+------------------
 
 
 Scheduling
