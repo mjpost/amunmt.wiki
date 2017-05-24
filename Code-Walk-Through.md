@@ -34,7 +34,7 @@ AMUNMT permits multiple source-side vocabularies which are mapped to tab-delimit
 
 I now turn to describing how the model is instantiated on a CPU, skipping some scheduling details for later.
 
-Running the Model (CPU)
+Translating a single sentence (CPU)
 -----------------
 Search is initiated for each sentence at `Search::Process()' which is found in `search/search.cpp`. There is some variable initialization followed by four main function calls:
 
