@@ -34,8 +34,7 @@ AMUNMT permits multiple source-side vocabularies which are mapped to tab-delimit
 
 I now turn to describing how the model is instantiated on a CPU, skipping some scheduling details for later.
 
-Translating a single sentence (CPU)
-------------—--
+## Translating a single sentence (CPU)
 
 In this section we largely ignore complexities like beam search in favor of plowing directly through to obtaining the single-best translation without search.
 
@@ -108,7 +107,7 @@ We now have to chase down the encoder implementation. For CPUs, this is defined 
          forwardRnn_.GetStateLength()
          + backwardRnn_.GetStateLength());
 
-   `words.size()` is the length of the sentence, obviously. The RNN state lengths are the sizes of the underlying GRU units, found in `cpu/dl4mt/gru.cpp`:
+   `words.size()` is the length of the sentence. Referring to the visual imagery of neural nets, there is a column for each word in the sentence. The height of each of these columns is the sum of the RNN state lengths, which are the sizes of the underlying GRU units, found in `cpu/dl4mt/gru.cpp`:
 
        return w_.U_.rows();
 
@@ -120,7 +119,7 @@ We now have to chase down the encoder implementation. For CPUs, this is defined 
          embeddings_.Lookup(embed, w);
        }
 
-   where `embeddings_` is of type `Embeddings` defined in `cpu/dl4mt/encoder.h`. The `Lookup` function is as follows:
+   where `embeddings_` is of type `Embeddings` defined (and implemented; curse C++) in `cpu/dl4mt/encoder.h`. The `Lookup` function definition:
 
        // Weights::Embeddings w_
        void Lookup(mblas::Matrix& Row, size_t i) {
@@ -131,7 +130,9 @@ We now have to chase down the encoder implementation. For CPUs, this is defined 
            Row = blaze::submatrix(w_.E_, 1, 0, 1, len); // UNK                                      
        }
 
-   `blaze::submatrix(matrix, row, col, m, n)` is [defined as follows](https://bitbucket.org/blaze-lib/blaze/wiki/Submatrices) and returns the slice of the matrix whose upper-left corner is at (row, col) and which is of size (m, n). So this function looks up the embedding of the specified word or, if not found, of the unknown word, which is defined to be in row 1.
+   It seems that the conditional here may be redundant, because the earlier call to `Vocab::operator[]` has already mapped out-of-vocabulary words to `UNK_ID` (=1).
+
+   `blaze::submatrix(matrix, row, col, m, n)` is [defined as follows](https://bitbucket.org/blaze-lib/blaze/wiki/Submatrices) and returns the slice of the matrix whose upper-left corner is at (row, col) and which is of size (m, n). So this function looks up the embedding of the specified word or, if not found, of the unknown word, which is defined to be in row 1, and from this we can infer that the embedding matrix stores vocabulary embeddings row-wise (word i is in row i).
 
 -  Runs the forward and backward RNNs:
 
@@ -143,6 +144,18 @@ We now have to chase down the encoder implementation. For CPUs, this is defined 
            context, true);
 
    Recall that the `RNN` class is also defined in `cpu/dl4mt/encoder.h`. `GetContext()` initializes the decoder state and then runs either forward or backward (this is determined by the fourth argument, `bool invert`). Note that the third argument, `context`, is passed by reference, and is updated iteratively.
+
+### 3. Decoding
+
+
+
+
+### 4. Postprocessing
+
+Loading Models
+--------------
+
+All parameters have a prefix. The embeddings layers are named `Wemb` for the first factor (i.e., the word, or when there are no factors) and `WembX` for the remaining factors, for X in {1..F}.
 
 Adding Beam Search
 ------------------
