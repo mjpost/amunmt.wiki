@@ -152,10 +152,12 @@ We now have to chase down the encoder implementation. For CPUs, this is defined 
 
 ### 4. Postprocessing
 
-Loading Models
+Loading Nematus Models
 --------------
 
 All parameters have a prefix. The embeddings layers are named `Wemb` for the first factor (i.e., the word, or when there are no factors) and `WembX` for the remaining factors, for X in {1..F}.
+
+These are loaded in `{cpu,gpu}/dl4mt/model.cpp`
 
 Adding Beam Search
 ------------------
